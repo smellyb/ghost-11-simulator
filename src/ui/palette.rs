@@ -1,0 +1,10 @@
+pub const BLUE: u32 = 0x0000aa;
+pub const NAVY: u32 = 0x000080;
+pub const FACE: u32 = 0xc0c0c0;
+pub const LIGHT: u32 = 0xdfdfdf;
+pub const GRAY: u32 = 0x808080;
+pub const WHITE: u32 = 0xffffff;
+pub const BLACK: u32 = 0x000000;
+pub const YELLOW: u32 = 0xffff55;
+pub const GOLD: u32 = 0xffcc00;
+pub const RED: u32 = 0xaa0000;
