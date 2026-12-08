@@ -94,6 +94,30 @@ fn disk_to_image_rejects_source_drive_and_creates_virtual_image() {
 }
 
 #[test]
+fn browser_double_tap_allows_more_time_than_double_click() {
+    let mut app = start('d', 'f');
+    let volume = Volume(0, 1);
+    for (action, time) in [(Action::Look, 0.0), (Action::Volume(volume), 0.1)] {
+        let rect = view(&app, None).controls.into_iter()
+            .find(|control| control.action == action).unwrap().rect;
+        app.touch_click(rect.0 + rect.2 / 2, rect.1 + rect.3 / 2, time);
+    }
+    assert_eq!(app.browser.volume, Some(volume));
+    assert!(!app.browser.dropdown);
+    let (folder, _) = app.browser_rows().into_iter().next().unwrap();
+    let rect = view(&app, None).controls.into_iter()
+        .find(|control| control.action == Action::Row(0)).unwrap().rect;
+    let (x, y) = (rect.0 + rect.2 / 2, rect.1 + rect.3 / 2);
+    app.click(x, y, 1.0);
+    app.click(x, y, 1.5);
+    assert!(app.browser.directory.is_empty());
+    app.touch_click(x, y, 1.75);
+    assert!(app.browser.directory.is_empty());
+    app.touch_click(x, y, 2.25);
+    assert_eq!(app.browser.directory, folder);
+}
+
+#[test]
 fn disk_restore_rejects_partition_image_and_host_drive_then_restores() {
     let mut a = start('d', 'f');
     click(&mut a, Action::Look, 0.0);

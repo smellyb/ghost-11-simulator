@@ -80,7 +80,7 @@ pub struct App {
     pub destination_text: String,
     pub result: &'static str,
     pub exit: bool,
-    pub last_click: Option<(Action, f64)>,
+    pub last_click: Option<(Action, f64, bool)>,
 }
 
 impl Default for App {

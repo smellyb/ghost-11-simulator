@@ -181,12 +181,23 @@ impl App {
     }
 
     pub fn click(&mut self, x: i32, y: i32, now: f64) {
+        self.click_at(x, y, now, false);
+    }
+
+    pub fn touch_click(&mut self, x: i32, y: i32, now: f64) {
+        self.click_at(x, y, now, true);
+    }
+
+    fn click_at(&mut self, x: i32, y: i32, now: f64, touch: bool) {
         let Some(action) = self.hit(x, y) else {
             if self.browser.dropdown { self.back(); }
             return;
         };
-        let double = self.last_click.is_some_and(|(old, time)| old == action && now - time <= 0.45);
-        self.last_click = Some((action, now));
+        let threshold = if touch { 0.55 } else { 0.45 };
+        let double = self.last_click.is_some_and(|(old, time, was_touch)| {
+            old == action && was_touch == touch && now - time <= threshold
+        });
+        self.last_click = Some((action, now, touch));
         if let Action::Row(index) = action {
             self.focus = Some(action);
             self.selection = index;
