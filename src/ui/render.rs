@@ -238,11 +238,11 @@ impl Layout<'_, '_> {
         self.text(Rect(69, 309, 83, 22), "File name:", BLACK);
         self.edit(Rect(150, 309, 415, 22), Action::FileName, &b.filename);
         self.text(Rect(69, 333, 493, 22), "Files of type: Ghost Image Files (*.GHO)", BLACK);
-        let label = if a.flow.save() { "&Save" } else { "&Open" };
+        let btn = if a.flow.save() { "&Save" } else { "&Open" };
         if a.flow.save() {
-            self.buttons(r, &[(Action::Yes, label), (Action::Cancel, "&Cancel"), (Action::NewFolder, "&New Folder")]);
+            self.buttons(r, &[(Action::Yes, btn), (Action::Cancel, "&Cancel"), (Action::NewFolder, "&New Folder")]);
         } else {
-            self.buttons(r, &[(Action::Yes, label), (Action::Cancel, "&Cancel")]);
+            self.buttons(r, &[(Action::Yes, btn), (Action::Cancel, "&Cancel")]);
         }
         if b.dropdown {
             self.view.controls.clear();

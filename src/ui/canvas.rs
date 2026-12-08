@@ -93,7 +93,7 @@ impl Canvas {
     }
 
     pub fn logo(&mut self, x: i32, y: i32, color: u32) {
-        for dy in -13..=13 {
+        for dy in -13i32..=13 {
             for dx in -13..=13 {
                 let dist = dx * dx + dy * dy;
                 if (82..=169).contains(&dist) || (dx >= 0 && dy.abs() <= 2 && dx <= 10) {
