@@ -248,7 +248,8 @@ fn hover_keyboard_editing_and_cancel_use_the_rendered_controls() {
     let mut a = App::default();
     let mut canvas = Canvas::default();
     view(&a, Some(&mut canvas));
-    assert_eq!(canvas.0[0], 0x0000aa);
+    assert_eq!(canvas.0[60 * 640 + 20], 0x848484);
+    assert!(canvas.0[..640].windows(2).any(|pixels| pixels[0] != pixels[1]));
     click(&mut a, Action::Yes, 0.0);
     let c = view(&a, None).controls[0];
     a.pointer(c.rect.0 + 1, c.rect.1 + 1);
@@ -271,5 +272,29 @@ fn hover_keyboard_editing_and_cancel_use_the_rendered_controls() {
     assert!(!a.exit);
     a.key(Key::Char('q', true));
     click(&mut a, Action::Yes, 1.0);
+    assert!(a.exit);
+}
+
+#[test]
+fn help_opens_about_and_quit_remains_the_last_root_item() {
+    let mut a = App::default();
+    a.key(Key::Enter);
+    assert_eq!(MENU[4], ("&Help", false));
+    assert_eq!(MENU[5], ("&Quit", false));
+    click(&mut a, Action::Menu(0, 4), 0.0);
+    assert_eq!(a.screen, Screen::About);
+    a.key(Key::Escape);
+    assert_eq!(a.screen, Screen::Menu);
+    a.key(Key::Char('h', true));
+    assert_eq!(a.screen, Screen::About);
+    a.key(Key::Enter);
+    click(&mut a, Action::Menu(0, 5), 1.0);
+    assert_eq!(a.screen, Screen::Quit);
+    a.key(Key::Enter);
+    assert_eq!(a.screen, Screen::Menu);
+    assert!(!a.exit);
+    a.key(Key::Char('q', true));
+    a.key(Key::Left);
+    a.key(Key::Enter);
     assert!(a.exit);
 }

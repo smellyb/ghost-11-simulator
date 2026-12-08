@@ -93,7 +93,8 @@ impl App {
                 self.span_size.set(self.options.span_mb.to_string());
                 self.push(Screen::Options, Some(Action::Tab(0)));
             }
-            (0, 4, _, _) => self.push(Screen::Quit, Some(Action::No)),
+            (0, 4, _, _) => self.push(Screen::About, Some(Action::Yes)),
+            (0, 5, _, _) => self.push(Screen::Quit, Some(Action::No)),
             (1, 2, _, _) => {
                 self.connection = label.replace('&', "");
                 self.session = Edit::default();

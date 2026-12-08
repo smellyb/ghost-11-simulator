@@ -1,12 +1,16 @@
 use super::{canvas::{Canvas, Rect}, palette::*};
 use crate::{
-    app::state::{menu_items, Action, App, Edit, Flow, Screen},
+    app::state::{menu_dividers, menu_items, menu_title, Action, App, Edit, Flow, Screen},
     model::{image::Compression, options::{OTHER, TABS}},
     sim::engine,
 };
 
 pub const ROWS: usize = 8;
 const BROWSER: Rect = Rect(55, 86, 530, 308);
+const MAIN_FRAME: Rect = Rect(16, 20, 608, 434);
+const HEADER: &str = "Symantec Ghost 11.0.2   Copyright (C) 1998-2007 Symantec Corporation. All rights reserved.";
+const MENU_ROW: i32 = 21;
+const MENU_GAP: i32 = 8;
 
 #[derive(Clone, Copy)]
 pub struct Control {
@@ -41,10 +45,14 @@ impl Layout<'_, '_> {
     }
 
     fn panel(&mut self, r: Rect, title: &str) {
-        self.bevel(r, FACE, true);
+        if let Some(cv) = &mut self.canvas {
+            cv.shadow(r, 6);
+            cv.frame(r, DIALOG);
+            cv.groove(r.0 + 3, r.1 + 24, r.2 - 6);
+        }
         let titlebar = Rect(r.0 + 4, r.1 + 4, r.2 - 8, 20);
-        self.fill(titlebar, NAVY);
-        self.text(Rect(titlebar.0 + 4, titlebar.1, titlebar.2 - 8, 20), title, WHITE);
+        self.fill(titlebar, FACE);
+        self.text(Rect(titlebar.0 + 4, titlebar.1, titlebar.2 - 8, 20), title, BLACK);
     }
 
     fn control(&mut self, r: Rect, action: Action) -> bool {
@@ -118,37 +126,59 @@ impl Layout<'_, '_> {
     }
 
     fn menus(&mut self) {
-        let mut x = 12;
+        let a = self.app;
+        let menu = &a.menu;
+        let mut x = 26;
         let mut y = 0;
-        for level in 0..self.app.depth {
-            let items = menu_items(&self.app.menu, level);
-            let width = match level { 0 => 142, 1 if self.app.menu[0] == 2 => 178, _ => 136 };
-            let h = items.len() as i32 * 21 + 8;
-            if level == 0 { y = 452 - h; }
-            self.bevel(Rect(x, y, width, h), FACE, true);
+        for level in 0..a.depth {
+            let items = menu_items(menu, level);
+            let dividers = menu_dividers(menu, level);
+            let title = menu_title(menu, level);
+            let label_width = items.iter().map(|(label, child)| {
+                label.chars().filter(|&c| c != '&').count() as i32 * 8 + if *child { 12 } else { 0 }
+            }).max().unwrap_or(0);
+            let width = (label_width + 35).max(100);
+            let h = (items.len() as i32 * MENU_ROW + dividers.len() as i32 * MENU_GAP + 8)
+                .max(title.len() as i32 * 8 + 8);
+            y = if level == 0 { 406 - h } else { y.min(445 - h) };
+            let panel = Rect(x, y, width, h);
+            if let Some(cv) = &mut self.canvas {
+                cv.shadow(panel, 6);
+                cv.frame(panel, MENU_FACE);
+                cv.fill(Rect(x + 2, y + 2, 18, h - 4), FRAME);
+                cv.text_vertical_ccw(x + 3, y + h - 5, title, BLACK);
+            }
+            let mut row_y = y + 4;
+            let mut cascade_y = row_y;
             for (i, &(label, child)) in items.iter().enumerate() {
-                let r = Rect(x + 4, y + 4 + 21 * i as i32, width - 8, 21);
-                self.control(r, Action::Menu(level, i));
-                let selected = i == self.app.menu[level];
-                let color = if selected { WHITE } else { BLACK };
-                if selected { self.fill(r, NAVY); }
-                if let Some(cv) = &mut self.canvas {
-                    cv.text(r.0 + 5, r.1 + 2, label, color, width - 22, true);
+                if dividers.contains(&i) {
+                    if let Some(cv) = &mut self.canvas { cv.groove(x + 24, row_y + 3, width - 29); }
+                    row_y += MENU_GAP;
                 }
-                if child { self.center(Rect(r.0 + r.2 - 15, r.1, 12, r.3), "►", color, false); }
+                let r = Rect(x + 22, row_y, width - 26, MENU_ROW);
+                self.control(r, Action::Menu(level, i));
+                let selected = i == menu[level];
+                let color = if selected { WHITE } else { BLACK };
+                if selected { cascade_y = row_y + 2; }
+                if let Some(cv) = &mut self.canvas {
+                    if selected { cv.frame(r, MENU_SELECTED); }
+                    cv.text(r.0 + 4, r.1 + 2, label, color, r.2 - if child { 15 } else { 8 }, true);
+                    if child {
+                        for column in 0i32..5 {
+                            cv.fill(Rect(r.0 + r.2 - 9 + column, r.1 + 6 + column, 1, 9 - 2 * column), BLACK);
+                        }
+                    }
+                }
+                row_y += MENU_ROW;
             }
-            x += width - 2;
-            y += 4 + 21 * self.app.menu[level] as i32;
-            if level + 1 < self.app.depth {
-                let next_h = menu_items(&self.app.menu, level + 1).len() as i32 * 21 + 8;
-                y = y.min(452 - next_h);
-            }
+            x += width - 16;
+            y = cascade_y;
         }
     }
 
     fn tables(&mut self) {
         let a = self.app;
-        let r = Rect(8, 115, 624, 250);
+        let r = Rect(24, 115, 586, 250);
         let title = match a.screen {
             Screen::SourceDrive if a.flow == Flow::CheckDisk => "Select local drive by clicking on the drive number".into(),
             Screen::SourceDrive => "Select local source drive by clicking on the drive number".into(),
@@ -160,25 +190,25 @@ impl Layout<'_, '_> {
             _ => "Destination Drive Details".into(),
         };
         self.panel(r, &title);
-        self.bevel(Rect(17, 147, 606, 163), WHITE, false);
-        self.fill(Rect(19, 149, 602, 20), FACE);
-        let head = Rect(19, 149, 602, 20);
+        self.bevel(Rect(33, 147, 568, 163), WHITE, false);
+        self.fill(Rect(35, 149, 564, 20), FACE);
+        let head = Rect(35, 149, 564, 20);
         if matches!(a.screen, Screen::SourceDrive | Screen::TargetDrive) {
-            let col = [56, 84, 57, 88, 55, 72, 190];
+            let col = [52, 80, 51, 80, 52, 64, 185];
             self.columns(head, &col, &["Drive", "Size (MB)", "Type", "Cylinders", "Heads", "Sectors", "Description"], BLACK);
             for (i, d) in a.drives.iter().enumerate() {
-                let row = Rect(19, 170 + 22 * i as i32, 602, 22);
+                let row = Rect(35, 170 + 22 * i as i32, 564, 22);
                 let c = self.row(row, Action::Row(i), i == a.selection);
                 self.columns(row, &col, &[&(i+1).to_string(), &d.size.to_string(), "Basic",
                     &d.cylinders.to_string(), "255", "63", d.description], c);
             }
         } else if a.screen == Screen::Sizes {
-            let col = [56, 94, 150, 150, 150];
+            let col = [56, 94, 136, 139, 139];
             self.columns(head, &col, &["Part", "Type", "New Size", "Old Size", "Data Size"], BLACK);
             for (i, p) in a.disk_parts().iter().enumerate() {
-                let row = Rect(19, 170 + 24 * i as i32, 602, 24);
+                let row = Rect(35, 170 + 24 * i as i32, 564, 24);
                 self.columns(row, &col, &[&(i+1).to_string(), p.kind, "", &p.size.to_string(), &p.used().to_string()], BLACK);
-                self.edit(Rect(172, row.1 + 1, 132, 22), Action::Size(i), &a.sizes[i]);
+                self.edit(Rect(188, row.1 + 1, 124, 22), Action::Size(i), &a.sizes[i]);
             }
         } else {
             let parts = match a.screen {
@@ -186,10 +216,10 @@ impl Layout<'_, '_> {
                 Screen::TargetPart => a.drives[a.target_drive].parts.as_slice(),
                 _ => a.image.as_ref().map_or(&[][..], |image| image.parts.as_slice()),
             };
-            let col = [53, 73, 34, 103, 112, 106, 121];
+            let col = [53, 68, 30, 96, 104, 100, 113];
             self.columns(head, &col, &["Part", "Type", "ID", "Description", "Volume Label", "Size in MB", "Data in MB"], BLACK);
             for (i, p) in parts.iter().enumerate() {
-                let row = Rect(19, 170 + 22 * i as i32, 602, 22);
+                let row = Rect(35, 170 + 22 * i as i32, 564, 22);
                 let number = (i + 1).to_string();
                 let c = self.row(row, Action::Row(i), i == a.selection);
                 self.columns(row, &col, &[&number, p.kind, p.id, p.fs, p.label, &p.size.to_string(), &p.used().to_string()], c);
@@ -259,7 +289,7 @@ impl Layout<'_, '_> {
 
     fn options(&mut self) {
         let a = self.app;
-        let r = Rect(19, 113, 602, 250);
+        let r = Rect(19, 113, 598, 250);
         self.panel(r, "Options");
         let mut x = 27;
         self.bevel(Rect(27, 168, 586, 144), FACE, true);
@@ -345,18 +375,23 @@ impl Layout<'_, '_> {
 
     fn draw(&mut self) {
         let a = self.app;
-        self.fill(Rect(0, 0, 640, 480), if a.screen == Screen::Reset { BLACK } else { BLUE });
-        if a.screen == Screen::Reset { return; }
-        if let Some(cv) = &mut self.canvas { cv.logo(15, 13, WHITE); }
-        self.text(Rect(50, 37, 96, 16), "11.0.2", YELLOW);
-        self.bevel(Rect(0, 456, 640, 24), FACE, true);
-        self.text(Rect(7, 458, 188, 20), "Symantec Ghost 11.0.2", BLACK);
-        self.text(Rect(261, 458, 375, 20), "Copyright (c) 1998-2007 Symantec Corporation.", BLACK);
+        if a.screen == Screen::Reset {
+            self.fill(Rect(0, 0, 640, 480), BLACK);
+            return;
+        }
+        if let Some(cv) = &mut self.canvas {
+            cv.wallpaper(MAIN_FRAME);
+            cv.shadow(MAIN_FRAME, 8);
+            cv.frame(MAIN_FRAME, FRAME);
+            cv.groove(17, 40, 606);
+            cv.embossed_header(21, 23, HEADER);
+            cv.symantec_emblem(320, 408);
+        }
         match a.screen {
             Screen::About => {
                 let r = Rect(88, 147, 464, 184);
                 self.panel(r, "About Symantec Ghost");
-                if let Some(cv) = &mut self.canvas { cv.logo(243, 181, BLACK); }
+                self.center(Rect(95, 182, 450, 26), "Symantec Ghost", BLACK, false);
                 for (i, s) in ["Version 11.0.2.1573", "Copyright (c) 1998-2007 Symantec Corporation.", "All rights reserved."].into_iter().enumerate() {
                     self.center(Rect(95, 215 + 18 * i as i32, 450, 18), s, BLACK, false);
                 }

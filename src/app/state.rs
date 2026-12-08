@@ -115,8 +115,8 @@ impl Flow {
     }
 }
 
-pub const MENU: &[(&str, bool)] = &[("&Local", true), ("&Peer to Peer", true),
-    ("&GhostCast", true), ("&Options", false), ("&Quit", false)];
+pub const MENU: &[(&str, bool)] = &[("&Local", true), ("&Peer to peer", true),
+    ("&GhostCast", true), ("&Options", false), ("&Help", false), ("&Quit", false)];
 
 pub fn menu_items(menu: &[usize; 3], level: usize) -> &'static [(&'static str, bool)] {
     match (level, menu[0], menu[1]) {
@@ -128,6 +128,26 @@ pub fn menu_items(menu: &[usize; 3], level: usize) -> &'static [(&'static str, b
         (2, 0, 1) => &[("To &Partition", false), ("To &Image", false), ("&From Image", false)],
         (2, 0, 2) => &[("&Image File", false), ("&Disk", false)],
         (2, 1, _) => &[("&Master", false), ("&Slave", false)],
+        _ => &[],
+    }
+}
+
+pub fn menu_title(menu: &[usize; 3], level: usize) -> &'static str {
+    match (level, menu[0]) {
+        (0, _) => "Symantec",
+        (1, 0) => "Action",
+        (1, 1) => "Peer to peer",
+        (1, 2) => "GhostCast",
+        (2, 0) => ["Disk", "Partition", "Check"][menu[1]],
+        (2, 1) => ["LPT", "USB", "TCP/IP"][menu[1]],
+        _ => "",
+    }
+}
+
+pub fn menu_dividers(menu: &[usize; 3], level: usize) -> &'static [usize] {
+    match (level, menu[0], menu[1]) {
+        (0, _, _) => &[1, 3],
+        (1, 0, _) | (2, 0, 0 | 1) => &[2],
         _ => &[],
     }
 }
