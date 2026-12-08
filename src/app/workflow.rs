@@ -203,6 +203,16 @@ impl App {
             return;
         };
         let mut name = self.browser.filename.text.trim().to_ascii_uppercase();
+        if name.is_empty() && !self.flow.save() {
+            let index = match self.focus {
+                Some(Action::Row(i)) => i,
+                _ => self.selection,
+            };
+            if index < self.browser_rows().len() {
+                self.file_row(index, true);
+                return;
+            }
+        }
         if !valid_name(&name) {
             self.error("Invalid image file name.");
             return;
