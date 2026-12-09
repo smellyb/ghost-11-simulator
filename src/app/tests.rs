@@ -94,6 +94,41 @@ fn disk_to_image_rejects_source_drive_and_creates_virtual_image() {
 }
 
 #[test]
+fn committed_text_inserts_at_filename_cursor() {
+    let mut app = start('d', 'i');
+    app.key(Key::Enter);
+    assert_eq!(app.screen, Screen::Browser);
+    assert_eq!(app.focus, Some(Action::FileName));
+    app.commit_text("WIN11_BAK.GHO");
+    assert_eq!(app.browser.filename.text, "WIN11_BAK.GHO");
+    app.key(Key::Home);
+    app.commit_text("LAB ");
+    assert_eq!(app.browser.filename.text, "LAB WIN11_BAK.GHO");
+}
+
+#[test]
+fn editing_requires_an_available_field_and_no_alert() {
+    let mut app = App::default();
+    for action in [Action::Cancel, Action::FolderName, Action::Size(0)] {
+        app.focus = Some(action);
+        assert!(!app.is_editing());
+    }
+
+    app.folder = Some(Edit::default());
+    app.sizes.push(Edit::default());
+    for action in [Action::FileName, Action::FolderName, Action::SessionName, Action::Size(0), Action::SpanSize] {
+        app.focus = Some(action);
+        assert!(app.is_editing(), "{action:?}");
+    }
+
+    app.error("Test alert.");
+    app.focus = Some(Action::FileName);
+    assert!(!app.is_editing());
+    app.commit_text("IGNORED");
+    assert!(app.browser.filename.text.is_empty());
+}
+
+#[test]
 fn browser_double_tap_allows_more_time_than_double_click() {
     let mut app = start('d', 'f');
     let volume = Volume(0, 1);

@@ -8,6 +8,23 @@ pub enum Key {
 }
 
 impl App {
+    pub fn is_editing(&self) -> bool {
+        self.alert.is_none() && match self.focus {
+            Some(Action::FileName | Action::SessionName | Action::SpanSize) => true,
+            Some(Action::FolderName) => self.folder.is_some(),
+            Some(Action::Size(index)) => index < self.sizes.len(),
+            _ => false,
+        }
+    }
+
+    pub fn commit_text(&mut self, text: &str) {
+        if !self.is_editing() { return; }
+        for c in text.chars() {
+            let key = if c == ' ' { Key::Space } else { Key::Char(c, false) };
+            self.edit_key(key);
+        }
+    }
+
     fn edit_at(&mut self, action: Action) -> Option<(&mut Edit, usize, bool)> {
         match action {
             Action::FileName => Some((&mut self.browser.filename, 52, false)),

@@ -8,11 +8,13 @@ mod ui;
 use app::{input::Key as GhostKey, state::{App, Screen}};
 use softbuffer::{Context, Surface};
 use std::{num::NonZeroU32, rc::Rc, time::{Duration, Instant}};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use ui::{canvas::{Canvas, HEIGHT, WIDTH}, render};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
-    event::{ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent},
+    event::{ElementState, Ime, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, ModifiersState, NamedKey},
     window::{Window, WindowId},
@@ -20,6 +22,23 @@ use winit::{
 
 const TOUCH_MOUSE_SUPPRESSION: Duration = Duration::from_millis(300);
 const TOUCH_SCROLL_STEP: i32 = 18;
+
+#[cfg(windows)]
+fn open_touch_keyboard() {
+    use std::{env, path::PathBuf, process::Command};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let tab_tip = env::var_os("CommonProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files\Common Files"))
+        .join(r"microsoft shared\ink\TabTip.exe");
+    if Command::new(tab_tip).creation_flags(CREATE_NO_WINDOW).spawn().is_err() {
+        let _ = Command::new("osk.exe").creation_flags(CREATE_NO_WINDOW).spawn();
+    }
+}
+
+#[cfg(not(windows))]
+fn open_touch_keyboard() {}
 
 #[derive(Default)]
 struct TouchDrag {
@@ -94,6 +113,7 @@ impl Display {
 struct Program {
     app: App,
     display: Option<Display>,
+    ime_allowed: bool,
     canvas: Canvas,
     modifiers: ModifiersState,
     pointer: Option<PhysicalPosition<f64>>,
@@ -111,7 +131,7 @@ impl Default for Program {
         Self {
             app: App::default(), display: None, canvas: Canvas::default(), modifiers: ModifiersState::empty(),
             pointer: None, active_touch: None, touch_drag: TouchDrag::default(), last_touch_at: None,
-            started: now, last_frame: now, error: None,
+            started: now, last_frame: now, error: None, ime_allowed: false,
         }
     }
 }
@@ -123,8 +143,9 @@ impl Program {
         })
     }
 
-    fn touch(&mut self, touch: Touch, size: PhysicalSize<u32>, now: Instant) {
+    fn touch(&mut self, touch: Touch, size: PhysicalSize<u32>, now: Instant) -> bool {
         let logical = Viewport::new(size).and_then(|v| v.logical(touch.location));
+        let mut show_keyboard = false;
         match touch.phase {
             TouchPhase::Started if self.active_touch.is_none() => {
                 self.active_touch = Some(touch.id);
@@ -132,6 +153,7 @@ impl Program {
                 self.touch_drag = TouchDrag { last_y: logical.map(|(_, y)| y), remainder: 0 };
                 if let Some((x, y)) = logical {
                     self.app.touch_click(x, y, now.duration_since(self.started).as_secs_f64());
+                    show_keyboard = self.app.is_editing();
                 }
             }
             TouchPhase::Moved if self.active_touch == Some(touch.id) => {
@@ -156,6 +178,17 @@ impl Program {
             _ => {}
         }
         self.last_touch_at = Some(now);
+        show_keyboard
+    }
+
+    fn sync_ime(&mut self) {
+        let editing = self.app.is_editing();
+        if let Some(display) = &self.display {
+            if editing != self.ime_allowed {
+                display.window.set_ime_allowed(editing);
+                self.ime_allowed = editing;
+            }
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, message: impl ToString) {
@@ -184,10 +217,12 @@ impl ApplicationHandler for Program {
         };
         window.request_redraw();
         self.display = Some(Display { window, surface });
+        self.sync_ime();
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.display = None;
+        self.ime_allowed = false;
         self.pointer = None;
         self.active_touch = None;
         self.touch_drag = TouchDrag::default();
@@ -200,6 +235,7 @@ impl ApplicationHandler for Program {
         else { return; };
         let dynamic_before = matches!(self.app.screen, Screen::Progress | Screen::Reset);
         let mut redraw = true;
+        let mut show_keyboard = false;
         match event {
             WindowEvent::CloseRequested => {
                 if matches!(self.app.screen, Screen::Progress | Screen::Reset) { return; }
@@ -220,7 +256,7 @@ impl ApplicationHandler for Program {
                     self.pointer = None;
                 }
             }
-            WindowEvent::Touch(touch) => self.touch(touch, size, Instant::now()),
+            WindowEvent::Touch(touch) => show_keyboard = self.touch(touch, size, Instant::now()),
             WindowEvent::CursorMoved { position, .. } => {
                 if self.suppress_mouse(Instant::now()) { return; }
                 self.pointer = Some(position);
@@ -250,8 +286,13 @@ impl ApplicationHandler for Program {
                         GhostKey::Backspace | GhostKey::Delete | GhostKey::Char(_, false)) {
                         self.app.key(key);
                     }
+                } else if !self.modifiers.control_key() && !self.modifiers.super_key() && self.app.is_editing() {
+                    if let Some(text) = &event.text {
+                        self.app.commit_text(text.as_str());
+                    }
                 }
             }
+            WindowEvent::Ime(Ime::Commit(text)) => self.app.commit_text(&text),
             WindowEvent::RedrawRequested => {
                 render::view(&self.app, Some(&mut self.canvas));
                 let Some(display) = self.display.as_mut() else { return; };
@@ -263,6 +304,8 @@ impl ApplicationHandler for Program {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {}
             _ => redraw = false,
         }
+        self.sync_ime();
+        if show_keyboard { open_touch_keyboard(); }
         if self.app.exit { event_loop.exit(); }
         else if redraw {
             if !dynamic_before && matches!(self.app.screen, Screen::Progress | Screen::Reset) {
@@ -276,6 +319,7 @@ impl ApplicationHandler for Program {
         if matches!(self.app.screen, Screen::Progress | Screen::Reset) {
             let now = Instant::now();
             self.app.advance(now.duration_since(self.last_frame).as_secs_f64());
+            self.sync_ime();
             self.last_frame = now;
             if let Some(display) = &self.display { display.window.request_redraw(); }
             event_loop.set_control_flow(ControlFlow::WaitUntil(now + Duration::from_millis(33)));
@@ -351,6 +395,37 @@ mod tests {
         }
         assert_eq!(program.app.screen, Screen::Browser);
         assert_eq!(program.app.flow, Flow::PartLoad);
+    }
+
+    #[test]
+    fn touch_in_save_browser_requests_keyboard_only_for_editing() {
+        for action in [Action::Yes, Action::Cancel, Action::Row(0)] {
+            let mut program = Program::default();
+            program.app.begin(Flow::DiskSave);
+            program.app.key(GhostKey::Enter);
+            assert_eq!(program.app.screen, Screen::Browser);
+
+            let sample = program.app.drives[0].parts[2].entries["DISK1_BAK.GHO"].clone();
+            let volume = program.app.browser.volume.unwrap();
+            sim::engine::volume_mut(&mut program.app.drives, volume)
+                .entries.insert("EXISTING.GHO".into(), sample);
+            program.app.browser.filename.set("WIN11_BAK.GHO".into());
+
+            let size = PhysicalSize::new(640, 480);
+            let now = program.started;
+            let mut tap = |target| {
+                let rect = render::view(&program.app, None).controls.into_iter()
+                    .find(|control| control.action == target).unwrap().rect;
+                let x = f64::from(rect.0 + rect.2 / 2);
+                let y = f64::from(rect.1 + rect.3 / 2);
+                let show_keyboard = program.touch(contact(TouchPhase::Started, 1, x, y), size, now);
+                assert!(!program.touch(contact(TouchPhase::Ended, 1, x, y), size, now));
+                assert_eq!(show_keyboard, program.app.is_editing());
+                show_keyboard
+            };
+            assert!(tap(Action::FileName));
+            assert!(!tap(action));
+        }
     }
 
     #[test]
